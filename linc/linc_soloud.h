@@ -28,10 +28,11 @@ namespace linc {
             int mInstanceId;
             SoloudFilterFunction mFilterFunc;
             SoloudDestroyFilterInstanceFunction mDestroyFunc;
+            bool mAttachHaxeThread;
         public:
             virtual void filter(float *aBuffer, unsigned int aSamples, unsigned int aChannels, float aSamplerate, SoLoud::time aTime);
             virtual ~FunctionFilterInstance();
-            FunctionFilterInstance(int filterId, int instanceId, SoloudFilterFunction filterFunc, SoloudDestroyFilterInstanceFunction destroyFunc);
+            FunctionFilterInstance(int filterId, int instanceId, SoloudFilterFunction filterFunc, SoloudDestroyFilterInstanceFunction destroyFunc, bool attachHaxeThread);
         };
 
         class FunctionFilter : public SoLoud::Filter
@@ -41,12 +42,17 @@ namespace linc {
             SoloudCreateFilterInstanceFunction mCreateFunc;
             SoloudDestroyFilterInstanceFunction mDestroyFunc;
             SoloudFilterFunction mFilterFunc;
+            bool mAttachHaxeThread;
         public:
             virtual SoLoud::FilterInstance *createInstance();
-            FunctionFilter(int id, SoloudCreateFilterInstanceFunction createFunc, SoloudDestroyFilterInstanceFunction destroyFunc, SoloudFilterFunction filterFunc);
+            FunctionFilter(int id, SoloudCreateFilterInstanceFunction createFunc, SoloudDestroyFilterInstanceFunction destroyFunc, SoloudFilterFunction filterFunc, bool attachHaxeThread);
         };
 
-        SoLoud::Filter* createFilterFunction(int id, SoloudCreateFilterInstanceFunction createFunc, SoloudDestroyFilterInstanceFunction destroyFunc, SoloudFilterFunction filterFunc);
+        /* When `attachHaxeThread` is false, the calling thread (usually the
+         * audio thread) is NOT attached to the haxe runtime around the
+         * createFunc/destroyFunc/filterFunc calls: only pass raw native
+         * function pointers in that case, never haxe functions. */
+        SoLoud::Filter* createFilterFunction(int id, SoloudCreateFilterInstanceFunction createFunc, SoloudDestroyFilterInstanceFunction destroyFunc, SoloudFilterFunction filterFunc, bool attachHaxeThread = true);
 
         void destroyFilterFunction(int id);
 

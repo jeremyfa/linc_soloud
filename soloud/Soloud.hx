@@ -252,12 +252,19 @@ extern class Soloud {
         untyped __cpp__('delete {0}', this);
     }
 
+    /**
+     * When `attachHaxeThread` is `false`, the calling thread (usually the
+     * audio thread) is NOT attached to the haxe runtime around the
+     * createFunc/destroyFunc/filterFunc calls: only pass raw native
+     * function pointers in that case, never haxe functions.
+     */
     @:native("::linc::soloud::createFilterFunction")
     static function createFilterFunction(
         id:Int,
         createFunc:cpp.Callable<(filterId:Int, instanceId:Int)->Void>,
         destroyFunc:cpp.Callable<(filterId:Int, instanceId:Int)->Void>,
-        filterFunc:cpp.Callable<(filterId:Int, instanceId:Int, aBuffer:cpp.RawPointer<cpp.Float32>, aSamples:cpp.UInt32, aChannels:cpp.UInt32, aSamplerate:cpp.Float32, time:cpp.Float64)->Void>
+        filterFunc:cpp.Callable<(filterId:Int, instanceId:Int, aBuffer:cpp.RawPointer<cpp.Float32>, aSamples:cpp.UInt32, aChannels:cpp.UInt32, aSamplerate:cpp.Float32, time:cpp.Float64)->Void>,
+        attachHaxeThread:Bool = true
     ):Filter;
 
     @:native("::linc::soloud::destroyFilterFunction")
