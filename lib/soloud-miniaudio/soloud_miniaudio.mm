@@ -38,7 +38,8 @@ namespace SoLoud
 #else
 
 #define MINIAUDIO_IMPLEMENTATION
-#define MA_NO_NULL
+// The null backend of miniaudio stays compiled in: it is what
+// miniaudio_use_null_device() selects to run muted (see below).
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #ifdef __APPLE__
@@ -51,6 +52,25 @@ namespace SoLoud
 {
     ma_device gDevice;
 
+    // Muted mode: when requested before init, the device is opened on the null
+    // backend of miniaudio instead of the audio backend of the system. The null
+    // device has its own thread that calls the mixer at the pace of a real
+    // device, so voices advance and filters run as usual, but no system audio
+    // device is opened and nothing can reach the speakers.
+    static bool gUseNullDevice = false;
+    static bool gContextOwned = false;
+    static ma_context gContext;
+
+    void miniaudio_use_null_device(bool aUseNullDevice)
+    {
+        gUseNullDevice = aUseNullDevice;
+    }
+
+    bool miniaudio_is_null_device()
+    {
+        return gContextOwned && gDevice.pContext != NULL && gDevice.pContext->backend == ma_backend_null;
+    }
+
     void soloud_miniaudio_audiomixer(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
     {
         SoLoud::Soloud *soloud = (SoLoud::Soloud *)pDevice->pUserData;
@@ -60,6 +80,11 @@ namespace SoLoud
     static void soloud_miniaudio_deinit(SoLoud::Soloud *aSoloud)
     {
         ma_device_uninit(&gDevice);
+        if (gContextOwned)
+        {
+            ma_context_uninit(&gContext);
+            gContextOwned = false;
+        }
     }
 
     result miniaudio_init(SoLoud::Soloud *aSoloud, unsigned int aFlags, unsigned int aSamplerate, unsigned int aBuffer, unsigned int aChannels)
@@ -71,7 +96,24 @@ namespace SoLoud
         config.dataCallback       = soloud_miniaudio_audiomixer;
         config.pUserData          = (void *)aSoloud;
 
-        if (ma_device_init(NULL, &config, &gDevice) != MA_SUCCESS)
+        if (gUseNullDevice)
+        {
+            // Only the null backend is given to the context, so there is no
+            // fallback to a real device if it fails: init fails instead.
+            ma_backend backends[] = { ma_backend_null };
+            if (ma_context_init(backends, 1, NULL, &gContext) != MA_SUCCESS)
+            {
+                return UNKNOWN_ERROR;
+            }
+            gContextOwned = true;
+            if (ma_device_init(&gContext, &config, &gDevice) != MA_SUCCESS)
+            {
+                ma_context_uninit(&gContext);
+                gContextOwned = false;
+                return UNKNOWN_ERROR;
+            }
+        }
+        else if (ma_device_init(NULL, &config, &gDevice) != MA_SUCCESS)
         {
             return UNKNOWN_ERROR;
         }
@@ -81,7 +123,7 @@ namespace SoLoud
         aSoloud->mBackendCleanupFunc = soloud_miniaudio_deinit;
 
         ma_device_start(&gDevice);
-        aSoloud->mBackendString = "MiniAudio";
+        aSoloud->mBackendString = miniaudio_is_null_device() ? "MiniAudio (null device, muted)" : "MiniAudio";
         return 0;
     }
 };
