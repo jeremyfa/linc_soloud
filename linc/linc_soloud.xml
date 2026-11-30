@@ -7,6 +7,12 @@
         <compilerflag value="-I${LINC_SOLOUD_PATH}linc/" />
         <file name="${LINC_SOLOUD_PATH}linc/linc_soloud.cpp" />
 
+        <!-- SoLoud's soloud_thread.cpp, with a lockMutex that suits the
+             threads of the haxe runtime (see the file) -->
+        <file name="${LINC_SOLOUD_PATH}linc/linc_soloud_thread.cpp">
+            <depend name="${LINC_SOLOUD_PATH}lib/soloud/src/core/soloud_thread.cpp" />
+        </file>
+
     </files>
 
     <files id="soloud">
@@ -46,7 +52,6 @@
         <file name="${LINC_SOLOUD_PATH}lib/soloud/src/core/soloud_filter.cpp" />
         <file name="${LINC_SOLOUD_PATH}lib/soloud/src/core/soloud_misc.cpp" />
         <file name="${LINC_SOLOUD_PATH}lib/soloud/src/core/soloud_queue.cpp" />
-        <file name="${LINC_SOLOUD_PATH}lib/soloud/src/core/soloud_thread.cpp" />
 
         <compilerflag value="-I${LINC_SOLOUD_PATH}lib/soloud/src/audiosource/wav/" />
 
