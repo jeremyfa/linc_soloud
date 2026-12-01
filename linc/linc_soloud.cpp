@@ -1,8 +1,10 @@
 //hxcpp include should be first
 #include <hxcpp.h>
 #include "./linc_soloud.h"
+#include "soloud_thread.h"
 
 #include <mutex>
+#include <string.h>
 #include <unordered_map>
 
 namespace linc {
@@ -80,6 +82,202 @@ namespace linc {
                 delete it->second;
                 functionFilters.erase(it);
             }
+        }
+
+
+        // ------------------------------------------------------------
+        // A sound that loops on a part of its samples
+
+        RegionWavInstance::RegionWavInstance(RegionWav *aParent) {
+            mParent = aParent;
+            mOffset = 0;
+            mLoop = false;
+            mLoopStart = 0;
+            mLoopEnd = 0;
+            mWraps = 0;
+            mEnd = 0;
+            mEnded = false;
+        }
+
+        unsigned int RegionWavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize) {
+            SoLoud::Wav *wav = mParent->mWav;
+            if (wav == NULL || wav->mData == NULL) return 0;
+
+            const unsigned int count = wav->mSampleCount;
+            const unsigned int channels = mChannels;
+
+            unsigned int loopEnd = (mLoopEnd == 0 || mLoopEnd > count) ? count : mLoopEnd;
+            const bool loop = mLoop && mLoopStart < loopEnd;
+
+            unsigned int written = 0;
+            while (written < aSamplesToRead && !mEnded) {
+                if (mOffset >= count) {
+                    // At the end of the sound
+                    if (!loop) break;
+                    mOffset = mLoopStart;
+                    mWraps++;
+                    continue;
+                }
+                // Where the voice stops for good, unless its loop takes it back before
+                unsigned int end = (mEnd > 0 && mEnd < count && mOffset < mEnd) ? mEnd : count;
+                // A voice that is past the end of its loop (the loop was moved
+                // behind it) plays to the end of the sound before it goes back
+                bool wraps = loop && mOffset < loopEnd && loopEnd <= end;
+                unsigned int limit = wraps ? loopEnd : end;
+
+                unsigned int n = aSamplesToRead - written;
+                if (n > limit - mOffset) n = limit - mOffset;
+                for (unsigned int c = 0; c < channels; c++) {
+                    memcpy(aBuffer + c * aBufferSize + written, wav->mData + mOffset + c * count, sizeof(float) * n);
+                }
+                mOffset += n;
+                written += n;
+
+                if (mOffset >= limit) {
+                    if (wraps) {
+                        mOffset = mLoopStart;
+                        mWraps++;
+                    }
+                    else if (limit < count) {
+                        // The end position
+                        mEnded = true;
+                    }
+                }
+            }
+
+            return written;
+        }
+
+        SoLoud::result RegionWavInstance::rewind() {
+            mOffset = 0;
+            mStreamPosition = 0.0f;
+            return 0;
+        }
+
+        SoLoud::result RegionWavInstance::seek(SoLoud::time aSeconds, float *mScratch, unsigned int mScratchSize) {
+            SoLoud::Wav *wav = mParent->mWav;
+            double frames = aSeconds * mBaseSamplerate;
+            if (frames < 0) frames = 0;
+            unsigned int offset = (unsigned int)frames;
+            if (wav != NULL && offset > wav->mSampleCount) offset = wav->mSampleCount;
+            mOffset = offset;
+            mStreamPosition = aSeconds;
+            return 0;
+        }
+
+        bool RegionWavInstance::hasEnded() {
+            SoLoud::Wav *wav = mParent->mWav;
+            if (wav == NULL) return true;
+            unsigned int count = wav->mSampleCount;
+            unsigned int loopEnd = (mLoopEnd == 0 || mLoopEnd > count) ? count : mLoopEnd;
+            if (mEnded) return true;
+            if (mLoop && mLoopStart < loopEnd) return false;
+            return mOffset >= count;
+        }
+
+        RegionWav::RegionWav(SoLoud::Wav *aWav) {
+            mWav = aWav;
+            mBaseSamplerate = aWav->mBaseSamplerate;
+            mChannels = aWav->mChannels;
+        }
+
+        RegionWav::~RegionWav() {
+            stop();
+        }
+
+        SoLoud::AudioSourceInstance* RegionWav::createInstance() {
+            return new RegionWavInstance(this);
+        }
+
+        RegionWav* createRegionWav(SoLoud::Wav *aWav) {
+            return new RegionWav(aWav);
+        }
+
+        void destroyRegionWav(RegionWav *aSource) {
+            delete aSource;
+        }
+
+        void batchBegin(SoLoud::Soloud *aSoloud) {
+            // Not lockAudioMutex_internal(): the engine checks there that the
+            // mutex is not held already, and the calls made during the batch
+            // take it again
+            if (aSoloud->mAudioThreadMutex) SoLoud::Thread::lockMutex(aSoloud->mAudioThreadMutex);
+        }
+
+        void batchEnd(SoLoud::Soloud *aSoloud) {
+            if (aSoloud->mAudioThreadMutex) SoLoud::Thread::unlockMutex(aSoloud->mAudioThreadMutex);
+        }
+
+        // What follows takes the audio mutex the way the engine does, which
+        // also tells its internal functions that the mutex is held: they
+        // check it. Inside a batch the same thread simply takes it again.
+
+        // The voice of a RegionWav behind a handle, or NULL. To call while the audio mutex is held.
+        static RegionWavInstance* regionVoice(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle) {
+            int ch = aSoloud->getVoiceFromHandle_internal(aVoiceHandle);
+            if (ch < 0) return NULL;
+            return static_cast<RegionWavInstance*>(aSoloud->mVoice[ch]);
+        }
+
+        void regionSetLoop(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle, bool aLoop, double aStart, double aEnd) {
+            aSoloud->lockAudioMutex_internal();
+            RegionWavInstance *voice = regionVoice(aSoloud, aVoiceHandle);
+            if (voice != NULL) {
+                double start = aStart * voice->mBaseSamplerate;
+                double end = aEnd * voice->mBaseSamplerate;
+                voice->mLoop = aLoop;
+                voice->mLoopStart = start > 0 ? (unsigned int)(start + 0.5) : 0;
+                voice->mLoopEnd = end > 0 ? (unsigned int)(end + 0.5) : 0;
+            }
+            aSoloud->unlockAudioMutex_internal();
+        }
+
+        void regionSetEnd(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle, double aEnd) {
+            aSoloud->lockAudioMutex_internal();
+            RegionWavInstance *voice = regionVoice(aSoloud, aVoiceHandle);
+            if (voice != NULL) {
+                double end = aEnd * voice->mBaseSamplerate;
+                voice->mEnd = end > 0 ? (unsigned int)(end + 0.5) : 0;
+            }
+            aSoloud->unlockAudioMutex_internal();
+        }
+
+        double regionPosition(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle) {
+            double result = -1;
+            aSoloud->lockAudioMutex_internal();
+            RegionWavInstance *voice = regionVoice(aSoloud, aVoiceHandle);
+            if (voice != NULL && voice->mBaseSamplerate > 0) {
+                result = (double)voice->mOffset / voice->mBaseSamplerate;
+            }
+            aSoloud->unlockAudioMutex_internal();
+            return result;
+        }
+
+        int regionWraps(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle) {
+            int result = -1;
+            aSoloud->lockAudioMutex_internal();
+            RegionWavInstance *voice = regionVoice(aSoloud, aVoiceHandle);
+            if (voice != NULL) result = (int)voice->mWraps;
+            aSoloud->unlockAudioMutex_internal();
+            return result;
+        }
+
+        double engineTime(SoLoud::Soloud *aSoloud) {
+            aSoloud->lockAudioMutex_internal();
+            double result = aSoloud->mStreamTime;
+            aSoloud->unlockAudioMutex_internal();
+            return result;
+        }
+
+        void startVoiceAt(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle, double aTime) {
+            aSoloud->lockAudioMutex_internal();
+            int ch = aSoloud->getVoiceFromHandle_internal(aVoiceHandle);
+            if (ch >= 0) {
+                double delay = (aTime - aSoloud->mStreamTime) * aSoloud->mSamplerate;
+                aSoloud->mVoice[ch]->mDelaySamples = delay > 0 ? (unsigned int)(delay + 0.5) : 0;
+                aSoloud->setVoicePause_internal(ch, false);
+            }
+            aSoloud->unlockAudioMutex_internal();
         }
 
     }

@@ -271,6 +271,59 @@ extern class Soloud {
     static function destroyFilterFunction(id:Int):Void;
 
     /**
+     * Sets how a voice of a `RegionWav` loops. Positions are in seconds of
+     * the sound, `end` <= 0 is the end of the sound.
+     */
+    @:native("::linc::soloud::regionSetLoop")
+    static function regionSetLoop(soloud:Soloud, voiceHandle:Handle, loop:Bool, start:cpp.Float64, end:cpp.Float64):Void;
+
+    /**
+     * Makes a voice of a `RegionWav` end when it reaches a position of its
+     * sound, in seconds. `end` <= 0 is the end of the sound.
+     */
+    @:native("::linc::soloud::regionSetEnd")
+    static function regionSetEnd(soloud:Soloud, voiceHandle:Handle, end:cpp.Float64):Void;
+
+    /**
+     * Where a voice of a `RegionWav` is in its sound, in seconds: what the
+     * engine read so far. -1 for a voice that is over.
+     */
+    @:native("::linc::soloud::regionPosition")
+    static function regionPosition(soloud:Soloud, voiceHandle:Handle):cpp.Float64;
+
+    /**
+     * How many times a voice of a `RegionWav` went back to the start of its
+     * loop. -1 for a voice that is over.
+     */
+    @:native("::linc::soloud::regionWraps")
+    static function regionWraps(soloud:Soloud, voiceHandle:Handle):Int;
+
+    /**
+     * Holds the audio mutex of the engine: until `batchEnd()`, nothing is
+     * mixed, so everything that is asked in between is heard from the same
+     * block on. Keep it short.
+     */
+    @:native("::linc::soloud::batchBegin")
+    static function batchBegin(soloud:Soloud):Void;
+
+    @:native("::linc::soloud::batchEnd")
+    static function batchEnd(soloud:Soloud):Void;
+
+    /**
+     * The time of the engine, in seconds: the time the next block that is
+     * mixed starts at.
+     */
+    @:native("::linc::soloud::engineTime")
+    static function engineTime(soloud:Soloud):cpp.Float64;
+
+    /**
+     * Makes a paused voice start at the given time of the engine, to the
+     * sample, or as soon as possible when that time is past.
+     */
+    @:native("::linc::soloud::startVoiceAt")
+    static function startVoiceAt(soloud:Soloud, voiceHandle:Handle, time:cpp.Float64):Void;
+
+    /**
      * Initialize SoLoud. Must be called before SoLoud can be used.
      */
     function init(flags:SoloudFlags = 0, backend:SoloudBackends = AUTO, samplerate:cpp.UInt32 = 0 /* AUTO */, bufferSize:cpp.UInt32 = 0 /* AUTO */, channels:cpp.UInt32 = 2):Result;

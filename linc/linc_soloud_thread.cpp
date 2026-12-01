@@ -20,20 +20,49 @@
  * attached to the haxe runtime, or that is already inside a GC free zone
  * (the audio thread when it starts mixing), locks as SoLoud does.
  *
- * The rest is SoLoud's own file, compiled as is: its `lockMutex` is given
- * another name, and the one the rest of SoLoud links against is defined
- * below.
+ * The rest is SoLoud's own file, compiled as is: its `lockMutex` and its
+ * `createMutex` are given another name, and the ones the rest of SoLoud
+ * links against are defined below.
  */
 
 #define lockMutex lockMutexPlain
+#define createMutex createMutexPlain
 #include "../lib/soloud/src/core/soloud_thread.cpp"
 #undef lockMutex
+#undef createMutex
 
 namespace SoLoud
 {
 	namespace Thread
 	{
 		void lockMutex(void *aHandle);
+
+		void * createMutex();
+
+		/*
+		 * A mutex the thread that holds it can take again: a batch of audio
+		 * calls holds the audio mutex from its first call to its last one
+		 * (see `linc::soloud::batchBegin`), and each of these calls takes
+		 * it as it always does. A critical section of Windows already
+		 * allows it, a pthread mutex has to be asked to.
+		 */
+		void * createMutex()
+		{
+#ifdef WINDOWS_VERSION
+			return createMutexPlain();
+#else
+			pthread_mutex_t *mutex = new pthread_mutex_t;
+
+			pthread_mutexattr_t attr;
+			pthread_mutexattr_init(&attr);
+			pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+
+			pthread_mutex_init(mutex, &attr);
+			pthread_mutexattr_destroy(&attr);
+
+			return (void*)mutex;
+#endif
+		}
 
 		static inline bool tryLockMutex(void *aHandle)
 		{
