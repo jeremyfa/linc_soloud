@@ -104,6 +104,15 @@ extern class Bus {
     function setResampler(aResampler:cpp.UInt32):Void;
 
     /**
+     * Makes the bus find the handle of the voice it plays on. It does so by
+     * itself when a sound is played on it. Until then that handle is 0,
+     * which is also the bus handle of the voices that play straight on the
+     * engine: stopping a bus in that state stops every one of them.
+     */
+    @:native('findBusHandle')
+    function findBusHandle():Void;
+
+    /**
      * This is equivalent of calling soloud.stopAudioSource() with the sound source
      */
     function stop():Void;
