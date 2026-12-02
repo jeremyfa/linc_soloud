@@ -278,11 +278,39 @@ namespace linc {
             return result;
         }
 
+        // How far ahead of the engine clock (mStreamTime) the buses a voice
+        // plays on have mixed, in seconds. A bus is a voice of the bus it
+        // plays on: it mixes its own voices when it is asked for a block of
+        // SAMPLE_GRANULARITY frames, ahead of what is output. The delay of a
+        // voice on a bus counts from there, not from mStreamTime. What a bus
+        // mixed and did not hand out yet is what is left of its last block.
+        static double mixedAhead(SoLoud::Soloud *aSoloud, unsigned int aBusHandle) {
+            double ahead = 0;
+            int depth = 0;
+            // (0: the voice plays on the engine itself, ~0: on nothing yet)
+            while (aBusHandle != 0 && aBusHandle != ~0u && depth < 16) {
+                depth++;
+                int ch = aSoloud->getVoiceFromHandle_internal(aBusHandle);
+                if (ch < 0) break;
+                SoLoud::AudioSourceInstance *bus = aSoloud->mVoice[ch];
+                if (bus == NULL) break;
+                if (bus->mLeftoverSamples > 0 && bus->mResampleData[0] != NULL && bus->mSamplerate > 0) {
+                    double handed = (double)bus->mSrcOffset / (double)(1 << 20);
+                    double left = SAMPLE_GRANULARITY - handed;
+                    if (left > 0) ahead += left / bus->mSamplerate;
+                }
+                aBusHandle = bus->mBusHandle;
+            }
+            return ahead;
+        }
+
         void startVoiceAt(SoLoud::Soloud *aSoloud, unsigned int aVoiceHandle, double aTime) {
             aSoloud->lockAudioMutex_internal();
             int ch = aSoloud->getVoiceFromHandle_internal(aVoiceHandle);
             if (ch >= 0) {
-                double delay = (aTime - aSoloud->mStreamTime) * aSoloud->mSamplerate;
+                // The delay counts from where the buses of the voice mixed to
+                double now = aSoloud->mStreamTime + mixedAhead(aSoloud, aSoloud->mVoice[ch]->mBusHandle);
+                double delay = (aTime - now) * aSoloud->mSamplerate;
                 aSoloud->mVoice[ch]->mDelaySamples = delay > 0 ? (unsigned int)(delay + 0.5) : 0;
                 aSoloud->setVoicePause_internal(ch, false);
             }

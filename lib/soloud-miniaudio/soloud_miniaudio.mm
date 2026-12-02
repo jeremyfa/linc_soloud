@@ -24,6 +24,7 @@ distribution.
 #include <stdlib.h>
 
 #include "soloud.h"
+#include "soloud_thread.h"
 
 #if !defined(WITH_MINIAUDIO)
 
@@ -85,10 +86,19 @@ namespace SoLoud
         return (aStarted ? ma_device_start(&gDevice) : ma_device_stop(&gDevice)) == MA_SUCCESS;
     }
 
+    // The clock of the engine (mStreamTime) moves forward in mix_internal
+    // before it takes the audio mutex, and the block is mixed once it holds
+    // it. A thread that reads the clock or schedules a voice in between
+    // (linc::soloud::engineTime, startVoiceAt) counts a block that is not
+    // mixed yet: the voice starts one block early. Holding the mutex across
+    // the whole mix makes the two one step (it is recursive here, see
+    // linc_soloud_thread.cpp, so mix_internal takes it again).
     void soloud_miniaudio_audiomixer(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
     {
         SoLoud::Soloud *soloud = (SoLoud::Soloud *)pDevice->pUserData;
-            soloud->mix((float *)pOutput, frameCount);
+        if (soloud->mAudioThreadMutex) SoLoud::Thread::lockMutex(soloud->mAudioThreadMutex);
+        soloud->mix((float *)pOutput, frameCount);
+        if (soloud->mAudioThreadMutex) SoLoud::Thread::unlockMutex(soloud->mAudioThreadMutex);
     }
 
     static void soloud_miniaudio_deinit(SoLoud::Soloud *aSoloud)
