@@ -71,6 +71,20 @@ namespace SoLoud
         return gContextOwned && gDevice.pContext != NULL && gDevice.pContext->backend == ma_backend_null;
     }
 
+    // Stops or starts the device: stopped, it no longer calls the mixer and
+    // its thread waits without waking up. Voices keep their state and the
+    // clock of the engine (mStreamTime) does not move until it starts again.
+    // Call it from another thread than the audio thread. Returns whether the
+    // device is in the state asked for (false before init or after deinit).
+    bool miniaudio_set_device_started(bool aStarted)
+    {
+        if (gDevice.pContext == NULL)
+        {
+            return false;
+        }
+        return (aStarted ? ma_device_start(&gDevice) : ma_device_stop(&gDevice)) == MA_SUCCESS;
+    }
+
     void soloud_miniaudio_audiomixer(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount)
     {
         SoLoud::Soloud *soloud = (SoLoud::Soloud *)pDevice->pUserData;
