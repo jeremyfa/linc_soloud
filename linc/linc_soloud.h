@@ -86,6 +86,9 @@ namespace linc {
             unsigned int mEnd;
             // The voice reached mEnd
             bool mEnded;
+            // The mixer asked for samples after the last ones: what it had
+            // read ahead was played to the end
+            bool mDrained;
 
             RegionWavInstance(RegionWav *aParent);
             virtual unsigned int getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize);

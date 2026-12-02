@@ -97,6 +97,7 @@ namespace linc {
             mWraps = 0;
             mEnd = 0;
             mEnded = false;
+            mDrained = false;
         }
 
         unsigned int RegionWavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize) {
@@ -108,6 +109,11 @@ namespace linc {
 
             unsigned int loopEnd = (mLoopEnd == 0 || mLoopEnd > count) ? count : mLoopEnd;
             const bool loop = mLoop && mLoopStart < loopEnd;
+
+            // The mixer reads ahead of what is heard: a voice that reports
+            // its end with its last samples is stopped before they are played.
+            // It only asks again once it played them all.
+            if (mEnded || (!loop && mOffset >= count)) mDrained = true;
 
             unsigned int written = 0;
             while (written < aSamplesToRead && !mEnded) {
@@ -150,6 +156,7 @@ namespace linc {
 
         SoLoud::result RegionWavInstance::rewind() {
             mOffset = 0;
+            mDrained = false;
             mStreamPosition = 0.0f;
             return 0;
         }
@@ -161,6 +168,7 @@ namespace linc {
             unsigned int offset = (unsigned int)frames;
             if (wav != NULL && offset > wav->mSampleCount) offset = wav->mSampleCount;
             mOffset = offset;
+            mDrained = false;
             mStreamPosition = aSeconds;
             return 0;
         }
@@ -170,9 +178,10 @@ namespace linc {
             if (wav == NULL) return true;
             unsigned int count = wav->mSampleCount;
             unsigned int loopEnd = (mLoopEnd == 0 || mLoopEnd > count) ? count : mLoopEnd;
-            if (mEnded) return true;
-            if (mLoop && mLoopStart < loopEnd) return false;
-            return mOffset >= count;
+            if (mLoop && !mEnded && mLoopStart < loopEnd) return false;
+            if (!mEnded && mOffset < count) return false;
+            // At its end, once what was read ahead was played too
+            return mDrained;
         }
 
         RegionWav::RegionWav(SoLoud::Wav *aWav) {
